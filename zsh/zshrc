@@ -7,7 +7,8 @@ if [ -n "$DOTFILES" ]; then
 elif [ -d "$HOME/.dotfiles" ]; then
     DOTFILES_DIR="$HOME/.dotfiles"
 else
-    DOTFILES_DIR="$HOME/.dotfiles"  # fallback
+    # Checkout elsewhere: follow the ~/.zshrc symlink back to the repo.
+    DOTFILES_DIR="${${(%):-%x}:A:h:h}"
 fi
 
 export EDITOR=vim

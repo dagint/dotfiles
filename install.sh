@@ -58,6 +58,26 @@ link_file() {
     echo "  linked $dst -> $src"
 }
 
+# Absolute target of symlink $1 (relative targets resolve against its dir).
+link_target() {
+    local t
+    t="$(readlink "$1")"
+    case "$t" in
+        /*) printf '%s
+' "$t" ;;
+        *) printf '%s/%s
+' "$(dirname "$1")" "$t" ;;
+    esac
+}
+
+# True if symlink $1 points at <a dotfiles checkout>/$2.
+is_dotfiles_link() {
+    case "$(link_target "$1")" in
+        "$DOTFILES_DIR/$2"|*dotfiles/"$2") return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 # ~/.gitconfig: a real file (so `git config --global` writes stay in $HOME)
 # that includes the shared config first and ~/.gitconfig.local second.
 install_gitconfig() {
@@ -68,30 +88,35 @@ install_gitconfig() {
         # Already managed. Point the shared include at this checkout (handles
         # a moved repo) without touching anything else in the file.
         if ! git config --file "$dst" --get-all include.path | grep -qxF "$base"; then
-            if git config --file "$dst" --get-all include.path | grep -q '/git/gitconfig$'; then
-                git config --file "$dst" --replace-all include.path "$base" '/git/gitconfig$'
+            # Only rewrite an include that looks like a dotfiles checkout.
+            if git config --file "$dst" --get-all include.path | grep -q 'dotfiles/git/gitconfig$'; then
+                git config --file "$dst" --replace-all include.path "$base" 'dotfiles/git/gitconfig$'
                 echo "  updated shared include in $dst"
             else
-                echo "Warning: $dst has the dotfiles marker but no include of $base" >&2
+                echo "Warning: $dst has the dotfiles marker but no include of $base;" >&2
+                echo "  add it with: git config --file ~/.gitconfig --add include.path \"$base\"" >&2
             fi
         fi
         return 0
     fi
 
-    if [ -L "$dst" ]; then
+    if [ -L "$dst" ] && is_dotfiles_link "$dst" git/gitconfig; then
         # Old install: ~/.gitconfig was a symlink into the repo. Drop the link;
         # the shared settings come back via the include below.
         rm -f "$dst"
         echo "  replaced symlink $dst with a generated file"
     elif [ -e "$dst" ]; then
-        # Pre-existing personal ~/.gitconfig: keep its settings (identity,
-        # credential helpers, signing) below the managed header.
+        # Pre-existing personal ~/.gitconfig (file, or a link to some other
+        # file): keep its settings (identity, credential helpers, signing)
+        # below the managed header, and keep a copy of it.
         old="$dst.pre-dotfiles"
         if [ -e "$old" ] || [ -L "$old" ]; then
             old="$dst.pre-dotfiles.$(date +%Y%m%d%H%M%S)"
         fi
-        cp -p "$dst" "$old"
+        cp -p "$dst" "$old"   # follows a symlink: copies its content
         echo "  backed up $dst -> $old (its settings are kept in the new file)"
+    elif [ -L "$dst" ]; then
+        rm -f "$dst"          # dangling link to something else
     fi
 
     tmp="$(mktemp "${TMPDIR:-/tmp}/gitconfig.XXXXXX")"
@@ -110,8 +135,9 @@ install_gitconfig() {
     if [ -n "$old" ]; then
         { echo ""; echo "# --- settings carried over from the previous ~/.gitconfig ---"; cat "$old"; } >> "$tmp"
     fi
+    chmod 600 "$tmp"
+    rm -f "$dst"              # if a symlink, replace the link, not its target
     mv "$tmp" "$dst"
-    chmod 644 "$dst"
     echo "  wrote $dst"
 }
 
@@ -120,12 +146,8 @@ install_gitconfig() {
 # owns that file; replace such a link with a private copy of what it held.
 release_docker_config() {
     local dst="$HOME/.docker/config.json" target tmp
-    [ -L "$dst" ] || return 0
-    target="$(readlink "$dst")"
-    case "$target" in
-        "$DOTFILES_DIR"/docker/config.json|*/.dotfiles/docker/config.json|*/dotfiles/docker/config.json) ;;
-        *) return 0 ;;
-    esac
+    [ -L "$dst" ] && is_dotfiles_link "$dst" docker/config.json || return 0
+    target="$(link_target "$dst")"
     if [ -f "$target" ]; then
         tmp="$dst.tmp.$$"
         cp "$target" "$tmp"

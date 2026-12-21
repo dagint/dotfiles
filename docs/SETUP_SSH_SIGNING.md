@@ -138,9 +138,9 @@ git log --show-signature -1
 
 ```bash
 # Verify your signing configuration
-git config --global --get gpg.format
-git config --global --get user.signingKey
-git config --global --get commit.gpgsign
+git config --global --includes --get gpg.format
+git config --global --includes --get user.signingKey
+git config --global --includes --get commit.gpgsign
 ```
 
 ## Step 5: Configure DevPod

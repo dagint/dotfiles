@@ -237,13 +237,14 @@ Older installs symlinked `~/.gitconfig` into the repo and ran
 
 ```bash
 git -C ~/.dotfiles diff        # note any identity/signing/credential lines
-# keep Docker's current settings/auth as a private file, outside the repo
-if [ -L ~/.docker/config.json ]; then
-  cp ~/.docker/config.json ~/.docker/config.json.tmp && rm ~/.docker/config.json \
-    && mv ~/.docker/config.json.tmp ~/.docker/config.json && chmod 600 ~/.docker/config.json
-fi
-git -C ~/.dotfiles checkout -- git/gitconfig docker/config.json
-git -C ~/.dotfiles pull --ff-only
+# Keep Docker's settings/auth as a private file outside the repo, then reset.
+# Each step runs only if the previous one succeeded.
+{ [ ! -L ~/.docker/config.json ] || {
+    cp ~/.docker/config.json ~/.docker/config.json.tmp &&
+    chmod 600 ~/.docker/config.json.tmp &&
+    mv -f ~/.docker/config.json.tmp ~/.docker/config.json; }; } &&
+git -C ~/.dotfiles checkout -- git/gitconfig docker/config.json &&
+git -C ~/.dotfiles pull --ff-only &&
 ~/.dotfiles/install.sh         # then re-add the noted lines to ~/.gitconfig.local
 ```
 

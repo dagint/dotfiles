@@ -7,7 +7,10 @@ if [ -n "$DOTFILES" ]; then
 elif [ -d "$HOME/.dotfiles" ]; then
     DOTFILES_DIR="$HOME/.dotfiles"
 else
-    DOTFILES_DIR="$HOME/.dotfiles"  # fallback
+    # Checkout elsewhere: follow the ~/.bashrc symlink back to the repo.
+    _dotfiles_rc="$(readlink "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")"
+    DOTFILES_DIR="$(cd "$(dirname "$_dotfiles_rc")/.." 2>/dev/null && pwd)"
+    unset _dotfiles_rc
 fi
 
 export EDITOR=vim
