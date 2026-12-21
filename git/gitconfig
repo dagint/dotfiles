@@ -1,13 +1,16 @@
-[user]
-    # name and email are set from environment variables during installation
-    # Set GIT_USER_NAME and GIT_USER_EMAIL environment variables before running install.sh
-    # Or configure manually after installation:
-    # git config --global user.name "Your Name"
-    # git config --global user.email "your.email@example.com"
+# Shared, public git defaults (dagint/dotfiles).
+#
+# This file is NOT installed as ~/.gitconfig. install.sh writes a small, real
+# ~/.gitconfig that includes this file first and ~/.gitconfig.local second, so
+# `git config --global ...` (gh, credential helpers, signing keys) writes to
+# your home directory and never into this public repository.
+#
+# Never put identity, signing, credential or host-specific settings here.
+# Put them in ~/.gitconfig.local or set them with `git config --global`.
 
 [core]
     editor = vim
-    # excludesfile is set by install.sh to ~/.gitignore_global
+    excludesfile = ~/.gitignore_global
     autocrlf = input
 
 [pull]
@@ -32,12 +35,6 @@
     latest-remote = for-each-ref --sort=-committerdate --count=20 --format='%(authorname)\t%(committerdate:relative)\t%(refname:short)' refs/remotes
     latest = for-each-ref --sort=-committerdate --count=20 --format='%(authorname)\t%(committerdate:relative)\t%(refname:short)' refs/heads
 
-# Git commit signing with SSH
-# Uncomment and set the path to your SSH private key for commit signing
-# Example: ~/.ssh/id_ed25519 or ~/.ssh/id_rsa
-# [gpg]
-#     format = ssh
-# [user]
-#     signingKey = ~/.ssh/id_ed25519.pub
-# [commit]
-#     gpgsign = true
+# Commit signing is deliberately not configured here: the signing format
+# (OpenPGP vs SSH) and key are per machine and per identity. Configure them in
+# ~/.gitconfig.local; see docs/SETUP_SSH_SIGNING.md.

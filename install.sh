@@ -1,8 +1,17 @@
 #!/usr/bin/env bash
-set -e
+# Install dagint/dotfiles into $HOME.
+#
+# Safe to re-run. Existing regular files are backed up once (to
+# <file>.pre-dotfiles) before being replaced by a symlink. Nothing installed
+# here lets a tool write back into this repository: ~/.gitconfig is a small,
+# real file that *includes* the shared config, and ~/.docker/config.json is
+# left to Docker/OrbStack.
+#
+# Works with macOS /bin/bash 3.2 and with bash on Linux.
+set -euo pipefail
 
 # Determine dotfiles location
-if [ -n "$DOTFILES" ]; then
+if [ -n "${DOTFILES:-}" ]; then
     DOTFILES_DIR="$DOTFILES"
 elif [ -d "$HOME/.dotfiles" ]; then
     DOTFILES_DIR="$HOME/.dotfiles"
@@ -16,7 +25,119 @@ if [ ! -d "$DOTFILES_DIR" ]; then
     exit 1
 fi
 
+GITCONFIG_MARKER="# managed-by: dagint/dotfiles install.sh"
+
 echo "Installing dotfiles from $DOTFILES_DIR..."
+
+# Move an existing regular file (or directory) out of the way, once.
+backup_once() {
+    local dst="$1" bak="$1.pre-dotfiles"
+    if [ -e "$bak" ] || [ -L "$bak" ]; then
+        bak="$1.pre-dotfiles.$(date +%Y%m%d%H%M%S)"
+    fi
+    mv "$dst" "$bak"
+    echo "  backed up $dst -> $bak"
+}
+
+# Symlink $1 to $2. Replaces an existing symlink; backs up a real file first.
+link_file() {
+    local src="$1" dst="$2"
+    if [ ! -e "$src" ]; then
+        echo "Warning: $src not found, skipping $dst" >&2
+        return 0
+    fi
+    if [ -L "$dst" ]; then
+        if [ "$(readlink "$dst")" = "$src" ]; then
+            return 0
+        fi
+        rm -f "$dst"
+    elif [ -e "$dst" ]; then
+        backup_once "$dst"
+    fi
+    ln -s "$src" "$dst"
+    echo "  linked $dst -> $src"
+}
+
+# ~/.gitconfig: a real file (so `git config --global` writes stay in $HOME)
+# that includes the shared config first and ~/.gitconfig.local second.
+install_gitconfig() {
+    local dst="$HOME/.gitconfig" base="$DOTFILES_DIR/git/gitconfig"
+    local tmp old=""
+
+    if [ -f "$dst" ] && [ ! -L "$dst" ] && grep -qF "$GITCONFIG_MARKER" "$dst"; then
+        # Already managed. Point the shared include at this checkout (handles
+        # a moved repo) without touching anything else in the file.
+        if ! git config --file "$dst" --get-all include.path | grep -qxF "$base"; then
+            if git config --file "$dst" --get-all include.path | grep -q '/git/gitconfig$'; then
+                git config --file "$dst" --replace-all include.path "$base" '/git/gitconfig$'
+                echo "  updated shared include in $dst"
+            else
+                echo "Warning: $dst has the dotfiles marker but no include of $base" >&2
+            fi
+        fi
+        return 0
+    fi
+
+    if [ -L "$dst" ]; then
+        # Old install: ~/.gitconfig was a symlink into the repo. Drop the link;
+        # the shared settings come back via the include below.
+        rm -f "$dst"
+        echo "  replaced symlink $dst with a generated file"
+    elif [ -e "$dst" ]; then
+        # Pre-existing personal ~/.gitconfig: keep its settings (identity,
+        # credential helpers, signing) below the managed header.
+        old="$dst.pre-dotfiles"
+        if [ -e "$old" ] || [ -L "$old" ]; then
+            old="$dst.pre-dotfiles.$(date +%Y%m%d%H%M%S)"
+        fi
+        cp -p "$dst" "$old"
+        echo "  backed up $dst -> $old (its settings are kept in the new file)"
+    fi
+
+    tmp="$(mktemp "${TMPDIR:-/tmp}/gitconfig.XXXXXX")"
+    {
+        echo "$GITCONFIG_MARKER"
+        echo "# Machine-local file, never tracked. The shared public defaults are"
+        echo "# included first; settings below the includes (including everything"
+        echo "# written by 'git config --global') override them."
+        echo "# Keep identity, signing and credential settings here or in"
+        echo "# ~/.gitconfig.local, never in the dotfiles repository."
+    } > "$tmp"
+    git config --file "$tmp" --add include.path "$base"
+    # Literal ~ on purpose: git expands it when reading the include.
+    # shellcheck disable=SC2088
+    git config --file "$tmp" --add include.path "~/.gitconfig.local"
+    if [ -n "$old" ]; then
+        { echo ""; echo "# --- settings carried over from the previous ~/.gitconfig ---"; cat "$old"; } >> "$tmp"
+    fi
+    mv "$tmp" "$dst"
+    chmod 644 "$dst"
+    echo "  wrote $dst"
+}
+
+# Old installs symlinked ~/.docker/config.json into the repo, so `docker login`
+# and OrbStack wrote credentials/contexts into this public checkout. Docker now
+# owns that file; replace such a link with a private copy of what it held.
+release_docker_config() {
+    local dst="$HOME/.docker/config.json" target tmp
+    [ -L "$dst" ] || return 0
+    target="$(readlink "$dst")"
+    case "$target" in
+        "$DOTFILES_DIR"/docker/config.json|*/.dotfiles/docker/config.json|*/dotfiles/docker/config.json) ;;
+        *) return 0 ;;
+    esac
+    if [ -f "$target" ]; then
+        tmp="$dst.tmp.$$"
+        cp "$target" "$tmp"
+        chmod 600 "$tmp"
+        rm -f "$dst"
+        mv "$tmp" "$dst"
+        echo "  replaced symlink $dst with a private copy (review any \"credsStore\": \"\")"
+    else
+        rm -f "$dst"
+        echo "  removed dangling symlink $dst (Docker/OrbStack will recreate it)"
+    fi
+}
 
 # Detect current shell
 CURRENT_SHELL="${SHELL##*/}"
@@ -31,70 +152,55 @@ fi
 
 echo "Detected shell: $CURRENT_SHELL"
 
-# Create necessary directories
-mkdir -p "$HOME/.docker"
-
 # Install shell-specific configuration
 if [ "$CURRENT_SHELL" = "zsh" ]; then
-    if [ -d "$DOTFILES_DIR/zsh" ]; then
-        ln -sf "$DOTFILES_DIR/zsh/zshrc" "$HOME/.zshrc"
-        ln -sf "$DOTFILES_DIR/zsh/zlogout" "$HOME/.zlogout"
-        echo "Installed zsh configuration"
-    else
-        echo "Warning: zsh directory not found, skipping zsh configuration" >&2
-    fi
+    link_file "$DOTFILES_DIR/zsh/zshrc" "$HOME/.zshrc"
+    link_file "$DOTFILES_DIR/zsh/zlogout" "$HOME/.zlogout"
+    echo "Installed zsh configuration (local overrides: ~/.zshrc.local)"
 else
-    if [ -d "$DOTFILES_DIR/bash" ]; then
-        ln -sf "$DOTFILES_DIR/bash/bashrc" "$HOME/.bashrc"
-        ln -sf "$DOTFILES_DIR/bash/bash_logout" "$HOME/.bash_logout"
-        echo "Installed bash configuration"
-    else
-        echo "Warning: bash directory not found, skipping bash configuration" >&2
-    fi
+    link_file "$DOTFILES_DIR/bash/bashrc" "$HOME/.bashrc"
+    link_file "$DOTFILES_DIR/bash/bash_logout" "$HOME/.bash_logout"
+    echo "Installed bash configuration (local overrides: ~/.bashrc.local)"
 fi
 
-# Install common dotfiles (shell-agnostic)
-ln -sf "$DOTFILES_DIR/git/gitconfig" "$HOME/.gitconfig"
-ln -sf "$DOTFILES_DIR/git/gitignore_global" "$HOME/.gitignore_global"
-ln -sf "$DOTFILES_DIR/terraform/terraformrc" "$HOME/.terraformrc"
-ln -sf "$DOTFILES_DIR/editor/editorconfig" "$HOME/.editorconfig"
-ln -sf "$DOTFILES_DIR/docker/config.json" "$HOME/.docker/config.json"
+# Read-only (from the tools' point of view) shell-agnostic dotfiles
+link_file "$DOTFILES_DIR/git/gitignore_global" "$HOME/.gitignore_global"
+link_file "$DOTFILES_DIR/terraform/terraformrc" "$HOME/.terraformrc"
+link_file "$DOTFILES_DIR/editor/editorconfig" "$HOME/.editorconfig"
+mkdir -p "$HOME/.terraform.d/plugin-cache"
 
-# Configure git
-git config --global core.excludesfile "$HOME/.gitignore_global" || true
+install_gitconfig
+release_docker_config
 
-# Set git user name and email from environment variables if provided
+# Identity goes into the real ~/.gitconfig (never the repo). Written with
+# --global so `git config --global user.email` can read it back.
 if [ -n "${GIT_USER_NAME:-}" ]; then
     git config --global user.name "$GIT_USER_NAME"
-    echo "Set git user.name from GIT_USER_NAME environment variable"
+    echo "Set git user.name from GIT_USER_NAME"
 fi
-
 if [ -n "${GIT_USER_EMAIL:-}" ]; then
     git config --global user.email "$GIT_USER_EMAIL"
-    echo "Set git user.email from GIT_USER_EMAIL environment variable"
+    echo "Set git user.email from GIT_USER_EMAIL"
 fi
 
-# Source shell-specific files if they exist (for immediate use)
-if [ "$CURRENT_SHELL" = "zsh" ] && [ -f "$DOTFILES_DIR/zsh/functions.sh" ]; then
-    source "$DOTFILES_DIR/zsh/functions.sh" || true
-elif [ "$CURRENT_SHELL" = "bash" ] && [ -f "$DOTFILES_DIR/bash/functions.sh" ]; then
-    source "$DOTFILES_DIR/bash/functions.sh" || true
+# Leftovers from the old symlink install would be committed by `git commit -a`
+# and block `git pull --ff-only`.
+if [ -d "$DOTFILES_DIR/.git" ] && [ -n "$(git -C "$DOTFILES_DIR" status --porcelain 2>/dev/null)" ]; then
+    echo "" >&2
+    echo "Warning: $DOTFILES_DIR has local changes. Older installs let git and docker" >&2
+    echo "write into it. Review with: git -C \"$DOTFILES_DIR\" status / diff" >&2
+    echo "Move anything personal to ~/.gitconfig.local, then discard it from the repo." >&2
 fi
 
 echo "Dotfiles installed successfully."
 echo ""
-if [ -z "${GIT_USER_NAME:-}" ] || [ -z "${GIT_USER_EMAIL:-}" ]; then
-    echo "Note: Git user.name and user.email can be set via environment variables:"
-    echo "  export GIT_USER_NAME='Your Name'"
-    echo "  export GIT_USER_EMAIL='your.email@example.com'"
-    echo "  ./install.sh"
-    echo ""
-    echo "Or configure manually:"
-    echo "  git config --global user.name 'Your Name'"
-    echo "  git config --global user.email 'your.email@example.com'"
+if [ -z "$(git config --global --includes user.email 2>/dev/null || true)" ]; then
+    echo "Note: git user.name/user.email are not set. Either re-run with"
+    echo "  GIT_USER_NAME='Your Name' GIT_USER_EMAIL='you@example.com' ./install.sh"
+    echo "or set them in ~/.gitconfig.local (or with git config --global)."
 fi
 if [ "$CURRENT_SHELL" = "zsh" ]; then
-    echo "Note: You may need to reload your shell or run: source ~/.zshrc"
+    echo "Note: reload your shell or run: source ~/.zshrc"
 else
-    echo "Note: You may need to reload your shell or run: source ~/.bashrc"
+    echo "Note: reload your shell or run: source ~/.bashrc"
 fi

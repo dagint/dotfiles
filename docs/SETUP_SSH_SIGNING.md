@@ -76,7 +76,7 @@ ls -la ~/.ssh/
 
 ### Option A: Configure Globally (Recommended for DevPod)
 
-Edit your `~/.gitconfig` or use git config commands:
+Use git config commands (these write to your real `~/.gitconfig`, not to this repository):
 
 ```bash
 # Set signing format to SSH
@@ -89,9 +89,11 @@ git config --global user.signingKey ~/.ssh/id_ed25519_signing.pub
 git config --global commit.gpgsign true
 ```
 
-### Option B: Configure in This Dotfiles Repository
+### Option B: Configure in `~/.gitconfig.local`
 
-The `git/gitconfig` file has commented-out configuration. Uncomment and set:
+Do **not** put signing settings in this repository's `git/gitconfig`: it is
+public and shared by every machine. Put them in `~/.gitconfig.local`, which the
+generated `~/.gitconfig` includes and which is never tracked:
 
 ```ini
 [gpg]
@@ -101,6 +103,11 @@ The `git/gitconfig` file has commented-out configuration. Uncomment and set:
 [commit]
     gpgsign = true
 ```
+
+If some repositories must use OpenPGP while SSH is your default, override it
+in those repositories with `git config --local gpg.format openpgp` (plus
+`user.signingKey <GPG_KEY_ID>`), or keep OpenPGP as the global default and
+enable SSH signing per repository instead.
 
 **Note**: The `signingKey` should point to your **public key** (`.pub` file), not the private key.
 

@@ -36,7 +36,7 @@ setopt HASH_CMDS
 setopt HASH_DIRS
 
 # Source functions first (needed for prompt)
-source $DOTFILES_DIR/zsh/functions.sh
+source "$DOTFILES_DIR/zsh/functions.sh"
 
 # Prompt (simple + informative with git branch)
 # Note: zsh prompt uses %v for vcs_info, but we use a simple function for compatibility
@@ -54,5 +54,12 @@ command -v direnv >/dev/null && eval "$(direnv hook zsh)"
 [ -d "$DOTFILES_DIR/bin" ] && path-prepend "$DOTFILES_DIR/bin"
 
 # Source extras
-source $DOTFILES_DIR/zsh/aliases.sh
-source $DOTFILES_DIR/zsh/env.sh
+source "$DOTFILES_DIR/zsh/aliases.sh"
+source "$DOTFILES_DIR/zsh/env.sh"
+
+# Machine-local overrides (never tracked). Sourced last so a host layer (for
+# example the macOS setup) can change PS1, aliases, PATH, TZ, umask, locale...
+if [ -f "$HOME/.zshrc.local" ]; then
+    # shellcheck source=/dev/null
+    source "$HOME/.zshrc.local"
+fi

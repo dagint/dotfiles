@@ -12,10 +12,18 @@ alias l='ls -CF'
 # System info (read-only)
 alias df='df -h'
 alias du='du -h'
-alias free='free -h'
 
-# Network (read-only)
-alias ports='netstat -tulanp'
+# Platform-specific read-only helpers. Linux-only tools (free, netstat -p)
+# are not aliased on macOS/BSD, where they are missing or take other flags.
+case "$(uname -s)" in
+    Linux)
+        alias free='free -h'
+        alias ports='netstat -tulanp'
+        ;;
+    Darwin)
+        alias ports='lsof -nP -iTCP -sTCP:LISTEN'
+        ;;
+esac
 
 # Terraform (read-only operations)
 alias tf='terraform'
@@ -34,7 +42,8 @@ alias gdiff='git diff'
 alias gbr='git branch'
 alias gbrr='git branch -r'
 alias gshow='git show'
-alias gls='git ls-files'
+# Not 'gls': that name belongs to GNU ls from coreutils on macOS/BSD.
+alias glsf='git ls-files'
 
 # Docker (read-only and safe operations)
 alias d='docker'

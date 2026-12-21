@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (macOS-safe install)
+- `~/.gitconfig` is now a generated real file that includes `git/gitconfig` and
+  `~/.gitconfig.local`, so `git config --global` never writes into this repo.
+  `core.excludesfile` moved into the shared config.
+- `~/.docker/config.json` is no longer managed; `docker/config.json` removed.
+  An old symlink into the repo is replaced with a private copy.
+- Shell rc files source `~/.zshrc.local` / `~/.bashrc.local` last.
+- `umask 0002` and `TZ=UTC` apply on Linux only (`DOTFILES_SHARED_DEV` to override).
+- `free` / `ports` aliases are Linux-only (`ports` uses `lsof` on macOS);
+  `gls` renamed to `glsf` so it no longer shadows coreutils `gls`.
+- `install.sh` backs up existing regular files once and is safe to re-run.
+- Removed the duplicate root `SETUP_SSH_SIGNING.md` (kept in `docs/`) and the
+  commented SSH-signing block from the shared git config.
+
 ### Added
 - **Git configuration via environment variables**: 
   - `install.sh` now sets `user.name` and `user.email` from `GIT_USER_NAME` and `GIT_USER_EMAIL` environment variables
