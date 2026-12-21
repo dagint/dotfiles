@@ -240,9 +240,9 @@ git -C ~/.dotfiles diff        # note any identity/signing/credential lines
 # Keep Docker's settings/auth as a private file outside the repo, then reset.
 # Each step runs only if the previous one succeeded.
 { [ ! -L ~/.docker/config.json ] || {
-    cp ~/.docker/config.json ~/.docker/config.json.tmp &&
-    chmod 600 ~/.docker/config.json.tmp &&
-    mv -f ~/.docker/config.json.tmp ~/.docker/config.json; }; } &&
+    tmp="$(mktemp ~/.docker/config.json.XXXXXX)" &&   # private (mode 600)
+    cat ~/.docker/config.json >| "$tmp" &&
+    mv -f "$tmp" ~/.docker/config.json; }; } &&
 git -C ~/.dotfiles checkout -- git/gitconfig docker/config.json &&
 git -C ~/.dotfiles pull --ff-only &&
 ~/.dotfiles/install.sh         # then re-add the noted lines to ~/.gitconfig.local

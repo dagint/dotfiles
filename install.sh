@@ -24,6 +24,8 @@ if [ ! -d "$DOTFILES_DIR" ]; then
     echo "Error: Dotfiles directory not found at $DOTFILES_DIR" >&2
     exit 1
 fi
+# Absolute path: it is used as symlink targets and as a git include path.
+DOTFILES_DIR="$(cd "$DOTFILES_DIR" && pwd)"
 
 GITCONFIG_MARKER="# managed-by: dagint/dotfiles install.sh"
 
@@ -73,7 +75,7 @@ link_target() {
 # True if symlink $1 points at <a dotfiles checkout>/$2.
 is_dotfiles_link() {
     case "$(link_target "$1")" in
-        "$DOTFILES_DIR/$2"|*dotfiles/"$2") return 0 ;;
+        "$DOTFILES_DIR/$2"|*/.dotfiles/"$2"|*/dotfiles/"$2") return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -89,8 +91,8 @@ install_gitconfig() {
         # a moved repo) without touching anything else in the file.
         if ! git config --file "$dst" --get-all include.path | grep -qxF "$base"; then
             # Only rewrite an include that looks like a dotfiles checkout.
-            if git config --file "$dst" --get-all include.path | grep -q 'dotfiles/git/gitconfig$'; then
-                git config --file "$dst" --replace-all include.path "$base" 'dotfiles/git/gitconfig$'
+            if git config --file "$dst" --get-all include.path | grep -q '/\.\{0,1\}dotfiles/git/gitconfig$'; then
+                git config --file "$dst" --replace-all include.path "$base" '/\.?dotfiles/git/gitconfig$'
                 echo "  updated shared include in $dst"
             else
                 echo "Warning: $dst has the dotfiles marker but no include of $base;" >&2
@@ -119,7 +121,10 @@ install_gitconfig() {
         rm -f "$dst"          # dangling link to something else
     fi
 
-    tmp="$(mktemp "${TMPDIR:-/tmp}/gitconfig.XXXXXX")"
+    if [ ! -e "$dst" ] && [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/git/config" ]; then
+        echo "  note: ${XDG_CONFIG_HOME:-$HOME/.config}/git/config is still read, but 'git config --global' now writes to ~/.gitconfig"
+    fi
+    tmp="$(mktemp "$HOME/.gitconfig.XXXXXX")"   # same filesystem, mode 600
     {
         echo "$GITCONFIG_MARKER"
         echo "# Machine-local file, never tracked. The shared public defaults are"
@@ -149,11 +154,9 @@ release_docker_config() {
     [ -L "$dst" ] && is_dotfiles_link "$dst" docker/config.json || return 0
     target="$(link_target "$dst")"
     if [ -f "$target" ]; then
-        tmp="$dst.tmp.$$"
-        cp "$target" "$tmp"
-        chmod 600 "$tmp"
-        rm -f "$dst"
-        mv "$tmp" "$dst"
+        tmp="$(mktemp "$dst.XXXXXX")"   # created mode 600
+        cat "$target" >| "$tmp"
+        mv -f "$tmp" "$dst"
         echo "  replaced symlink $dst with a private copy (review any \"credsStore\": \"\")"
     else
         rm -f "$dst"
