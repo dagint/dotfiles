@@ -1,6 +1,3 @@
-# Set umask for shared development (group writable)
-umask 0002
-
 # Prevent accidental use of production
 export TF_IN_AUTOMATION=1
 export AWS_PAGER=""
@@ -16,8 +13,14 @@ export ZSH_DISABLE_COMPFIX=true
 export LANG=en_US.UTF-8
 export LC_ALL=en_US.UTF-8
 
-# Timezone (can be overridden)
-export TZ="${TZ:-UTC}"
+# Linux hosts and containers: group-writable files for shared development and
+# UTC timestamps. Not applied on macOS (a personal machine whose primary group
+# is 'staff', and whose local timezone should win). Set DOTFILES_SHARED_DEV=1
+# to opt in elsewhere, or DOTFILES_SHARED_DEV=0 to opt out on Linux.
+if [ "${DOTFILES_SHARED_DEV:-}" = 1 ] || { [ "${DOTFILES_SHARED_DEV:-}" != 0 ] && [ "$(uname -s)" = Linux ]; }; then
+    umask 0002
+    export TZ="${TZ:-UTC}"
+fi
 
 # Less with colors and better defaults
 export LESS='-R -X -F'

@@ -7,7 +7,10 @@ if [ -n "$DOTFILES" ]; then
 elif [ -d "$HOME/.dotfiles" ]; then
     DOTFILES_DIR="$HOME/.dotfiles"
 else
-    DOTFILES_DIR="$HOME/.dotfiles"  # fallback
+    # Checkout elsewhere: follow the ~/.bashrc symlink back to the repo.
+    _dotfiles_rc="$(readlink "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")"
+    DOTFILES_DIR="$(cd "$(dirname "$_dotfiles_rc")/.." 2>/dev/null && pwd)"
+    unset _dotfiles_rc
 fi
 
 export EDITOR=vim
@@ -26,10 +29,10 @@ shopt -s cmdhist
 # Safer defaults
 set -o noclobber  # Prevent accidental overwrites with >
 shopt -s checkhash
-shopt -s checkjobs
+shopt -s checkjobs 2>/dev/null  # bash 4+; macOS /bin/bash is 3.2
 
 # Source functions first (needed for prompt)
-source $DOTFILES_DIR/bash/functions.sh
+source "$DOTFILES_DIR/bash/functions.sh"
 
 # Prompt (simple + informative with git branch)
 PS1='\u@\h:\w$(parse_git_branch)\$ '
@@ -41,5 +44,12 @@ command -v direnv >/dev/null && eval "$(direnv hook bash)"
 [ -d "$DOTFILES_DIR/bin" ] && path-prepend "$DOTFILES_DIR/bin"
 
 # Source extras
-source $DOTFILES_DIR/bash/aliases.sh
-source $DOTFILES_DIR/bash/env.sh
+source "$DOTFILES_DIR/bash/aliases.sh"
+source "$DOTFILES_DIR/bash/env.sh"
+
+# Machine-local overrides (never tracked). Sourced last so a host layer (for
+# example the macOS setup) can change PS1, aliases, PATH, TZ, umask, locale...
+if [ -f "$HOME/.bashrc.local" ]; then
+    # shellcheck source=/dev/null
+    source "$HOME/.bashrc.local"
+fi
